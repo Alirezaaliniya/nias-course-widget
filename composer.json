@@ -4,6 +4,14 @@
         "mpdf/mpdf": "^8.2",
         "setasign/fpdi": "^2.6.7"
     },
+    "scripts": {
+        "post-install-cmd": [
+            "php scripts/prune-mpdf-fonts.php"
+        ],
+        "post-update-cmd": [
+            "php scripts/prune-mpdf-fonts.php"
+        ]
+    },
     "config": {
         "platform": {
             "php": "7.4.33"
