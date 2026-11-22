@@ -1451,13 +1451,33 @@ function nias_spot_build_update_payload($courses)
     return $payload;
 }
 
-function nias_spot_woo_admin_order_save($oid)
+function nias_spot_woo_admin_order_save($oid, $order_or_post = null)
 {
-    if (!current_user_can('administrator')) {
+    $ord = ($order_or_post instanceof WC_Order) ? $order_or_post : wc_get_order($oid);
+    if (!$ord || !count(nias_spot_woo_order_items($ord))) {
         return;
     }
-    $ord = wc_get_order($oid);
-    if (!$ord || !count(nias_spot_woo_order_items($ord))) {
+
+    $status = $ord->get_status();
+    if (!empty($_POST['order_status'])) {
+        $status = preg_replace('/^wc-/', '', sanitize_text_field(wp_unslash($_POST['order_status'])));
+    }
+
+    if (current_user_can('edit_shop_orders') || current_user_can('manage_woocommerce') || current_user_can('administrator')) {
+        if ($status === 'completed') {
+            if ($ord->get_meta('_nias_spot_manual_status')) {
+                $ord->delete_meta_data('_nias_spot_manual_status');
+                $ord->save_meta_data();
+            }
+        } else {
+            if ($ord->get_meta('_nias_spot_manual_status') !== '1') {
+                $ord->update_meta_data('_nias_spot_manual_status', '1');
+                $ord->save_meta_data();
+            }
+        }
+    }
+
+    if (!current_user_can('administrator')) {
         return;
     }
 
@@ -1521,6 +1541,10 @@ function nias_spot_woo_admin_order_save($oid)
             nias_spot_admin_notice('هنگام دریافت لایسنس ' . $ex->getMessage());
         }
     } elseif (!empty($_POST['nias-spot-create'])) {
+        if ($status !== 'completed') {
+            nias_spot_admin_notice('برای ایجاد لایسنس اسپات پلیر، وضعیت سفارش باید «تکمیل شده» باشد.', 'warning');
+            return;
+        }
         if (($n = $_POST['nias-spot-name'] ?? '') && ($t = $_POST['nias-spot-text'] ?? '')) {
             try {
                 $ord->update_meta_data('_nias_spot_data', array_merge($data, array(
@@ -1538,6 +1562,24 @@ function nias_spot_woo_admin_order_save($oid)
             }
         } else {
             nias_spot_admin_notice('نام و متن واترمارک اول وارد نشده بود.', 'warning');
+        }
+    }
+}
+
+function nias_spot_woo_admin_status_changed($order_id, $old_status, $new_status, $order)
+{
+    if (!is_admin() || !$order || !count(nias_spot_woo_order_items($order))) {
+        return;
+    }
+    if ($new_status === 'completed') {
+        if ($order->get_meta('_nias_spot_manual_status')) {
+            $order->delete_meta_data('_nias_spot_manual_status');
+            $order->save_meta_data();
+        }
+    } else {
+        if ($order->get_meta('_nias_spot_manual_status') !== '1') {
+            $order->update_meta_data('_nias_spot_manual_status', '1');
+            $order->save_meta_data();
         }
     }
 }
@@ -1637,6 +1679,11 @@ function nias_spot_edd_admin_payment_save($pid)
             nias_spot_admin_notice('هنگام دریافت لایسنس خطای ' . $ex->getMessage() . ' روی داد.');
         }
     } elseif (!empty($_POST['nias-spot-create'])) {
+        $pay_status = !empty($_POST['edd-payment-status']) ? sanitize_text_field(wp_unslash($_POST['edd-payment-status'])) : edd_get_payment_status($pay);
+        if (!in_array($pay_status, array('complete', 'publish'), true)) {
+            nias_spot_admin_notice('برای ایجاد لایسنس اسپات پلیر، وضعیت سفارش باید «تکمیل شده» باشد.', 'warning');
+            return;
+        }
         if (($n = $_POST['nias-spot-name'] ?? '') && ($t = $_POST['nias-spot-text'] ?? '')) {
             try {
                 $pay->update_meta('_nias_spot_data', array_merge($data, array(
@@ -1674,7 +1721,7 @@ function nias_spot_woo_shop_order(WC_Order $ord)
     }
 
     $completed = ($status === 'completed');
-    if (nias_spot_opt('completed') === 'on' && !$completed) {
+    if (!$completed && (nias_spot_opt('completed') === 'on' || $ord->get_meta('_nias_spot_manual_status') === '1' || $ord->get_created_via() === 'admin')) {
         return;
     }
 
@@ -2199,8 +2246,17 @@ function nias_spot_woo_order_license_request(WC_Order $ord, $admin = false)
     if (!count($courses = nias_spot_woo_order_items($ord))) {
         return null;
     }
-    if (!$admin && ($ord->get_date_created()->getTimestamp() < (int) nias_spot_opt('time', 0))) {
-        return null;
+    if (!$admin) {
+        $status = $ord->get_status();
+        if (!in_array($status, array('processing', 'completed', 'partial-payment'), true)) {
+            return null;
+        }
+        if ($status !== 'completed' && (nias_spot_opt('completed') === 'on' || $ord->get_meta('_nias_spot_manual_status') === '1' || $ord->get_created_via() === 'admin')) {
+            return null;
+        }
+        if ($ord->get_date_created()->getTimestamp() < (int) nias_spot_opt('time', 0)) {
+            return null;
+        }
     }
 
     try {
@@ -2359,7 +2415,8 @@ function nias_spot_register_hooks()
 
         // Order metabox.
         add_action('add_meta_boxes', 'nias_spot_woo_admin_order', 0);
-        add_action('woocommerce_process_shop_order_meta', 'nias_spot_woo_admin_order_save', 10, 1);
+        add_action('woocommerce_process_shop_order_meta', 'nias_spot_woo_admin_order_save', 50, 2);
+        add_action('woocommerce_order_status_changed', 'nias_spot_woo_admin_status_changed', 10, 4);
 
         // Shop.
         add_action('woocommerce_order_details_before_order_table', 'nias_spot_woo_shop_order');
