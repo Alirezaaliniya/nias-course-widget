@@ -1273,7 +1273,7 @@ function nias_spot_device_slot($device, $key)
  * items into API fields: device (max cap), offline (max days) and
  * data.limit (course-id => lesson ranges).
  */
-function nias_spot_woo_order_license_extras(WC_Order $ord)
+function nias_spot_woo_order_license_extras(WC_Order $ord, ?array $courses = null)
 {
     $extras  = array();
     $devices = 0;
@@ -1287,6 +1287,13 @@ function nias_spot_woo_order_license_extras(WC_Order $ord)
 
     foreach ($ord->get_items() as $i) {
         if (!($i instanceof WC_Order_Item_Product) || !(($p = $i->get_product()) instanceof WC_Product) || !($c = nias_spot_product_course($p))) {
+            continue;
+        }
+        $ids = nias_spot_course_ids($c);
+        if ($courses !== null) {
+            $ids = array_intersect($ids, $courses);
+        }
+        if (!$ids) {
             continue;
         }
         $devices = max($devices, (int) nias_spot_product_extra($p, '_nias_spot_devices'));
@@ -1304,7 +1311,7 @@ function nias_spot_woo_order_license_extras(WC_Order $ord)
         if (!nias_spot_expires_set($exp)) {
             $exp = $default_expires;
         }
-        foreach (explode(',', $c) as $cid) {
+        foreach ($ids as $cid) {
             if ($range !== '' && nias_spot_valid_limit_range($range)) {
                 $limit[$cid] = $range;
             }
@@ -1378,8 +1385,36 @@ function nias_spot_woo_admin_order()
 
 function nias_spot_woo_admin_order_box()
 {
+    $ord = wc_get_order();
+    $data = nias_spot_woo_license_data($ord);
+    $licenses = nias_spot_woo_course_licenses($ord);
     echo '<div id="nias-sp-order">';
-    nias_spot_admin_order_box_ui(nias_spot_woo_license_data(wc_get_order()));
+    if (count(nias_spot_woo_order_items($ord)) > 1 || !empty($data['_nias_course_sources'])) {
+        echo '<ul>';
+        foreach (nias_spot_woo_course_products($ord) as $cid => $product) {
+            $license = $licenses[$cid] ?? null;
+            echo '<li><strong>' . esc_html($product->get_name()) . '</strong> <code>' . esc_html($cid) . '</code> ';
+            if ($license) {
+                echo '<input type="text" readonly dir="ltr" value="' . esc_attr($license['key']) . '" aria-label="کلید لایسنس">';
+                if (isset($data['_nias_course_sources'][$cid])) {
+                    $source_id = (int) $data['_nias_course_sources'][$cid]['order'];
+                    $source = wc_get_order($source_id);
+                    if ($source) {
+                        echo ' <a href="' . esc_url($source->get_edit_order_url()) . '">' . esc_html('مدیریت در سفارش ' . $source->get_order_number()) . '</a>';
+                    }
+                }
+            } else {
+                echo esc_html('لایسنس در دسترس نیست');
+            }
+            echo '</li>';
+        }
+        echo '</ul>';
+    }
+    if (!empty($data['_id']) || empty($data['_nias_course_sources'])) {
+        nias_spot_admin_order_box_ui($data);
+    } else {
+        echo '<button type="submit" class="button" name="nias-spot-remove" value="1">' . esc_html__('Reset data', 'nias-course-widget') . '</button>';
+    }
     echo '</div>';
 }
 
@@ -1504,7 +1539,21 @@ function nias_spot_woo_admin_order_save($oid, $order_or_post = null)
                 nias_spot_admin_notice('هنگام بروزرسانی اطلاعات لایسنس خطای ' . $ex->getMessage() . ' روی داد.');
             }
         } elseif (!empty($_POST['nias-spot-update'])) {
-            $payload = nias_spot_build_update_payload(nias_spot_woo_order_items($ord));
+            $issued_courses = nias_spot_woo_issued_courses($ord, $data);
+            $payload = nias_spot_build_update_payload($issued_courses);
+            if (isset($data['_nias_course_ids'])) {
+                foreach (array('limit', 'expires') as $field) {
+                    if (isset($payload['data'][$field])) {
+                        $payload['data'][$field] = array_intersect_key($payload['data'][$field], array_fill_keys($issued_courses, true));
+                        if (!$payload['data'][$field]) {
+                            unset($payload['data'][$field]);
+                        }
+                    }
+                }
+                if (empty($payload['data'])) {
+                    unset($payload['data']);
+                }
+            }
             if (empty($payload)) {
                 nias_spot_admin_notice('مقداری برای بروزرسانی لایسنس وارد نشده بود.', 'warning');
                 return;
@@ -1726,7 +1775,16 @@ function nias_spot_woo_shop_order(WC_Order $ord)
     }
 
     try {
-        nias_spot_shop_success(nias_spot_woo_order_license_request($ord));
+        $data = nias_spot_woo_order_license_request($ord);
+        if (!empty($data['_nias_course_sources'])) {
+            if (absint($_GET['spo'] ?? 0) === $ord->get_id()) {
+                nias_spot_woo_render_order_license($ord);
+            } else {
+                nias_spot_woo_render_course_links($ord, nias_spot_woo_course_licenses($ord));
+            }
+        } else {
+            nias_spot_shop_success($data);
+        }
 
         if ($completed) {
             return;
@@ -1742,6 +1800,27 @@ function nias_spot_woo_shop_order(WC_Order $ord)
     } catch (Exception $ex) {
         nias_spot_shop_failed($ex->getMessage());
     }
+}
+
+function nias_spot_woo_render_course_links(WC_Order $ord, array $licenses, array $courses = array())
+{
+    $account = nias_spot_opt('wccrs') === 'on' ? wc_get_account_endpoint_url('nias-licenses') : $ord->get_view_order_url();
+    echo '<ul>';
+    foreach (nias_spot_woo_course_products($ord) as $cid => $product) {
+        if ($courses && !in_array($cid, $courses, true)) {
+            continue;
+        }
+        $title = esc_html($product->get_name());
+        echo '<li>';
+        if (isset($licenses[$cid])) {
+            $url = add_query_arg(array('spo' => $ord->get_id(), 'spp' => $product->get_id(), 'spc' => $cid), $account);
+            echo '<a href="' . esc_url($url) . '">' . $title . '</a>';
+        } else {
+            echo $title . ' · ' . esc_html('لایسنس در دسترس نیست');
+        }
+        echo '</li>';
+    }
+    echo '</ul>';
 }
 
 /**
@@ -1764,21 +1843,23 @@ function nias_spot_woo_shortcode()
     ob_start();
 
     if (isset($ord)) {
-        $spot_data = nias_spot_order_meta($ord);
-        $product   = wc_get_product($_GET['spp']);
-        nias_spot_shop_success($spot_data, $product ? $product->get_name() : '', $_GET['spc'] ?? null);
+        nias_spot_woo_render_order_license($ord);
     } else {
         $found = 0;
         ?>
         <div id="nias-sp_courses">
             <?php
             foreach (wc_get_orders(array('customer' => $uid, 'limit' => -1)) as $ord) {
-                $spot_data = nias_spot_order_meta($ord);
-                if ($spot_data && is_array($spot_data) && isset($spot_data['_id'])) {
+                $licenses = nias_spot_woo_course_licenses($ord);
+                if ($licenses) {
                     foreach (nias_spot_woo_order_items($ord, true) as $p) {
+                        $courses = array_intersect(nias_spot_course_ids(nias_spot_product_course($p)), array_keys($licenses));
+                        if (!$courses) {
+                            continue;
+                        }
                         $found++;
                         ?>
-                        <a href="<?php echo esc_url("?spo={$ord->get_id()}&spp={$p->get_id()}&spc=" . rawurlencode(nias_spot_product_course($p)) . ""); ?>">
+                        <a href="<?php echo esc_url(add_query_arg(array('spo' => $ord->get_id(), 'spp' => $p->get_id(), 'spc' => implode(',', $courses)), '?')); ?>">
                             <?php echo $p->get_image(); ?>
                             <h2><?php echo esc_html($p->get_name()); ?></h2>
                         </a>
@@ -1795,6 +1876,34 @@ function nias_spot_woo_shortcode()
     }
 
     return ob_get_clean();
+}
+
+function nias_spot_woo_render_order_license(WC_Order $ord)
+{
+    $licenses = nias_spot_woo_course_licenses($ord);
+    $courses = nias_spot_course_ids(wp_unslash($_GET['spc'] ?? ''));
+    $product_id = absint($_GET['spp'] ?? 0);
+    $product = null;
+    if ($product_id) {
+        foreach (nias_spot_woo_order_items($ord, true) as $item) {
+            if ($item->get_id() === $product_id) {
+                $product = $item;
+                $ids = nias_spot_course_ids(nias_spot_product_course($item));
+                $courses = $courses ? array_intersect($courses, $ids) : $ids;
+                break;
+            }
+        }
+        if (!$product || !$courses) {
+            return;
+        }
+    }
+    $selected = $courses ? array_intersect_key($licenses, array_fill_keys($courses, true)) : $licenses;
+    $keys = array_unique(array_column($selected, '_id'));
+    if (count($keys) === 1) {
+        nias_spot_shop_success(reset($selected), $product ? $product->get_name() : '', count($selected) === 1 ? key($selected) : null);
+    } else {
+        nias_spot_woo_render_course_links($ord, $licenses, $courses);
+    }
 }
 
 function nias_spot_woo_shop_my_menu($links)
@@ -2223,24 +2332,156 @@ function nias_spot_debug()
  * ===================================================================== */
 
 /** @return WC_Product[]|string[] */
+function nias_spot_course_ids($value)
+{
+    $ids = array();
+    foreach (is_array($value) ? $value : explode(',', (string) $value) as $id) {
+        $id = is_array($id) ? ($id['_id'] ?? '') : $id;
+        if (is_string($id) && preg_match('/^[a-f0-9]{24}$/i', $id = trim($id))) {
+            $ids[] = strtolower($id);
+        }
+    }
+    return array_values(array_unique($ids));
+}
+
 function nias_spot_woo_order_items($ord, $products = false)
 {
     $r = array();
     if ($ord) {
         foreach ($ord->get_items() as $i) {
             if (($i instanceof WC_Order_Item_Product) && (($p = $i->get_product()) instanceof WC_Product) && ($c = nias_spot_product_course($p))) {
-                $products ? array_push($r, $p) : ($r = array_merge($r, explode(',', $c)));
+                $products ? array_push($r, $p) : ($r = array_merge($r, nias_spot_course_ids($c)));
             }
         }
     }
-    return $r;
+    return $products ? $r : array_values(array_unique($r));
+}
+
+function nias_spot_woo_course_products(WC_Order $ord)
+{
+    $products = array();
+    foreach (nias_spot_woo_order_items($ord, true) as $product) {
+        foreach (nias_spot_course_ids(nias_spot_product_course($product)) as $cid) {
+            $products[$cid] = $product;
+        }
+    }
+    return $products;
+}
+
+function nias_spot_woo_issued_courses(WC_Order $ord, array $data)
+{
+    return nias_spot_course_ids($data['_nias_course_ids'] ?? $data['course'] ?? nias_spot_woo_order_items($ord));
+}
+
+function nias_spot_woo_course_licenses(WC_Order $ord)
+{
+    $data = nias_spot_order_meta($ord);
+    $licenses = array();
+    $courses = nias_spot_woo_order_items($ord);
+    if (!empty($data['_id']) && !empty($data['key'])) {
+        foreach (array_intersect($courses, nias_spot_woo_issued_courses($ord, $data)) as $cid) {
+            $licenses[$cid] = $data;
+        }
+    }
+    $sources = array();
+    foreach ($data['_nias_course_sources'] ?? array() as $cid => $ref) {
+        if (isset($licenses[$cid]) || !$ord->get_customer_id() || !in_array($cid, $courses, true)) {
+            continue;
+        }
+        $source_id = (int) $ref['order'];
+        if (!array_key_exists($source_id, $sources)) {
+            $source = wc_get_order($source_id);
+            $sources[$source_id] = $source && $source->get_customer_id() === $ord->get_customer_id()
+                && $source->has_status(array('completed', 'processing')) ? nias_spot_order_meta($source) : array();
+        }
+        $license = $sources[$source_id];
+        if (!empty($license['key']) && ($license['_id'] ?? '') === $ref['license']) {
+            $licenses[$cid] = $license;
+        }
+    }
+    return $licenses;
+}
+
+/** Use the API's current license settings to check access before sharing a key. */
+function nias_spot_woo_reusable_courses(WC_Order $ord, array $courses)
+{
+    if (!$ord->get_customer_id() || nias_spot_opt('test') === 'on' || nias_spot_opt('conf_disabled') === 'on') {
+        return array();
+    }
+    $sources = array();
+    $wanted = nias_spot_woo_order_license_extras($ord, $courses);
+    $page = 1;
+    do {
+        $orders = wc_get_orders(array(
+            'customer_id' => $ord->get_customer_id(),
+            'status' => array('wc-completed', 'wc-processing'),
+            'exclude' => array($ord->get_id()),
+            'limit' => 25,
+            'paged' => $page++,
+        ));
+        foreach ($orders as $source) {
+            $old = nias_spot_order_meta($source);
+            if (empty($old['key']) || empty($old['_id']) || !empty($old['_nias_test'])) {
+                continue;
+            }
+            $ids = array_intersect($courses, nias_spot_woo_issued_courses($source, $old));
+            $ids = array_diff($ids, array_keys($sources));
+            if (!$ids || !preg_match('/^[a-f0-9]{24}$/i', $old['_id'])) {
+                continue;
+            }
+            try {
+                $remote = nias_spot_request_license_get($old['_id']);
+            } catch (Exception $ex) {
+                continue;
+            }
+            if (($remote['_id'] ?? '') !== $old['_id'] || !empty($remote['test'])
+                || ((int) ($remote['data']['confs'] ?? $old['data']['confs'] ?? 0) & 8)) {
+                continue;
+            }
+            if (isset($wanted['offline']) && (int) ($remote['offline'] ?? $old['offline'] ?? -1) !== $wanted['offline']) {
+                continue;
+            }
+            foreach ($wanted['device'] ?? array() as $platform => $cap) {
+                if ((int) ($remote['device'][$platform] ?? $old['device'][$platform] ?? -1) !== $cap) {
+                    continue 2;
+                }
+            }
+            $known_courses = $remote['course'] ?? $remote['courses'] ?? null;
+            $confirmed = nias_spot_course_ids($known_courses ?? array());
+            $path = $remote['url'] ?? $old['url'] ?? '';
+            if ($known_courses === null && is_string($path) && preg_match('~^/[a-f0-9]{24}/[a-f0-9]{32}/?$~i', $path)) {
+                $domain = nias_spot_opt('domain') ?: 'dl.spotplayer.ir';
+                $url = 'https://' . $domain . $path;
+                $known_courses = nias_spot_fetch_js_array($url . '?f=js', 'spotplayer_courses', 'nias_spot_courses_' . md5($url), HOUR_IN_SECONDS);
+            }
+            if (!$confirmed) {
+                $confirmed = nias_spot_course_ids($known_courses ?? $old['_nias_course_ids'] ?? array());
+            }
+            foreach (array_intersect($ids, $confirmed) as $cid) {
+                $range = (string) ($remote['data']['limit'][$cid] ?? $old['data']['limit'][$cid] ?? '0-');
+                $needed_range = (string) ($wanted['data']['limit'][$cid] ?? '0-');
+                $expiry = $remote['data']['expires'][$cid] ?? $old['data']['expires'][$cid] ?? 0;
+                $needed_expiry = $wanted['data']['expires'][$cid] ?? 0;
+                // A relative lifetime may already have started on a prior activation.
+                $expiry_ok = is_numeric($expiry) && ((int) $expiry === 0 || ((int) $needed_expiry > 100000000000
+                    && (int) $expiry >= max((int) $needed_expiry, time() * 1000)));
+                if ((int) $needed_expiry !== -1 && $expiry_ok && ($range === '0-' || $range === $needed_range)) {
+                    $sources[$cid] = array('order' => $source->get_id(), 'license' => $old['_id']);
+                }
+            }
+            if (count($sources) === count($courses)) {
+                break 2;
+            }
+        }
+    } while (count($orders) === 25);
+    return $sources;
 }
 
 /** @throws Exception */
 function nias_spot_woo_order_license_request(WC_Order $ord, $admin = false)
 {
     $data = nias_spot_woo_license_data($ord);
-    if (!empty($data['_id'])) {
+    if (!empty($data['_id']) || !empty($data['_nias_course_sources'])) {
         return $data;
     }
     if (!count($courses = nias_spot_woo_order_items($ord))) {
@@ -2259,24 +2500,55 @@ function nias_spot_woo_order_license_request(WC_Order $ord, $admin = false)
         }
     }
 
+    global $wpdb;
+    $owner = $ord->get_customer_id() ? 'customer:' . $ord->get_customer_id() : 'order:' . $ord->get_id();
+    $lock = 'nias_spot_' . md5(DB_NAME . ':' . $wpdb->prefix . ':' . $owner);
+    if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 2)', $lock)) !== 1) {
+        throw new Exception('صدور لایسنس در حال انجام است. دوباره تلاش کنید.');
+    }
     try {
-        $rep = nias_spot_request_license_put(array_merge(
-            $data,
-            nias_spot_woo_order_license_extras($ord),
-            array('course' => $courses, 'payload' => strval($ord->get_id()))
-        ));
-        if (!($id = $rep['_id'] ?? null)) {
-            throw new Exception('999');
+        $ord->read_meta_data(true);
+        $data = nias_spot_woo_license_data($ord);
+        if (!empty($data['_id']) || !empty($data['_nias_course_sources'])) {
+            return $data;
         }
-        $ord->update_meta_data('_nias_spot_data', $data = array_merge($data, $rep));
+        $sources = nias_spot_woo_reusable_courses($ord, $courses);
+        $new_courses = array_values(array_diff($courses, array_keys($sources)));
+        if ($new_courses) {
+            $payload = array_merge(
+                $data,
+                nias_spot_woo_order_license_extras($ord, $new_courses),
+                array('course' => $new_courses, 'payload' => strval($ord->get_id()))
+            );
+            $rep = nias_spot_request_license_put($payload);
+            if (empty($rep['_id'])) {
+                throw new Exception('999');
+            }
+            $data = array_merge($payload, $rep, array(
+                '_nias_course_ids' => $new_courses,
+                '_nias_test' => nias_spot_opt('test') === 'on',
+            ));
+        }
+        if ($sources) {
+            $data['_nias_course_sources'] = $sources;
+        }
+        $ord->update_meta_data('_nias_spot_data', $data);
         $ord->save_meta_data();
-        $ord->add_order_note(sprintf('لایسنس با شناسه %s برای این سفارش ایجاد شد.', '<a href="https://panel.spotplayer.ir/license/edit/' . $id . '" target="_blank">' . $id . '</a>'));
+        if ($new_courses) {
+            $id = esc_attr($data['_id']);
+            $ord->add_order_note(sprintf('لایسنس با شناسه %s برای این سفارش ایجاد شد.', '<a href="https://panel.spotplayer.ir/license/edit/' . $id . '" target="_blank">' . $id . '</a>'));
+        }
+        if ($sources) {
+            $ord->add_order_note(sprintf('دسترسی %d دوره از لایسنس‌های قبلی همین مشتری تأمین شد.', count($sources)));
+        }
         return $data;
     } catch (Exception $ex) {
         $err = sprintf('خطای %s هنگام ایجاد لایسنس روی داد.', '<b>«' . $ex->getMessage() . '»</b>');
         $ord->add_order_note($err . (($ex->getCode() == 999) ? ' <a target="_blank" href="' . parse_url(get_home_url(), PHP_URL_PATH) . '/niasspdeb?id=' . $ord->get_id() . '">اطلاعات دیباگ</a>' : ''));
         nias_spot_admin_notice($err . ' <a href="' . get_edit_post_link($ord->get_id()) . '">سفارش ' . $ord->get_id() . '</a>');
         throw new Exception($err);
+    } finally {
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     }
 }
 
