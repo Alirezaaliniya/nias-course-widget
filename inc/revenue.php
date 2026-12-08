@@ -98,21 +98,38 @@ function nias_rev_rate($course_id, $user_id)
 }
 
 /** Record the instructors' share of a completed order (once per line). */
-add_action('woocommerce_order_status_completed', 'nias_rev_record_order', 30);
-function nias_rev_record_order($order_id)
+add_action('woocommerce_order_status_completed', 'nias_rev_record_order', 30, 1);
+function nias_rev_record_order($order_id, $opts = array())
 {
     global $wpdb;
     if (!nias_rev_enabled() || !function_exists('nias_product_instructors')) {
-        return;
+        return 0;
     }
     $order = wc_get_order($order_id);
-    if (!$order) {
-        return;
+    if (!$order || $order->get_status() !== 'completed') {
+        return 0;
     }
+    $opts           = is_array($opts) ? $opts : array();
+    $only_user      = !empty($opts['only_user']) ? (int) $opts['only_user'] : 0;
+    $use_order_date = !empty($opts['use_order_date']);
+    $silent         = !empty($opts['silent']);
+
     list($t) = nias_rev_tables();
-    $hold  = max(0, (int) nias_rev_opt('hold', 7));
-    $now   = current_time('mysql');
-    $avail = wp_date('Y-m-d H:i:s', time() + $hold * DAY_IN_SECONDS);
+    $hold = max(0, (int) nias_rev_opt('hold', 7));
+    if ($use_order_date) {
+        $dt = $order->get_date_completed();
+        if (!$dt) {
+            $dt = $order->get_date_created();
+        }
+        $ts    = $dt ? $dt->getTimestamp() : time();
+        $now   = wp_date('Y-m-d H:i:s', $ts);
+        $avail = wp_date('Y-m-d H:i:s', $ts + $hold * DAY_IN_SECONDS);
+    } else {
+        $now   = current_time('mysql');
+        $avail = wp_date('Y-m-d H:i:s', time() + $hold * DAY_IN_SECONDS);
+    }
+
+    $added = 0;
     foreach ($order->get_items() as $item_id => $item) {
         $pid  = (int) $item->get_product_id();
         $inst = nias_product_instructors($pid);
@@ -124,18 +141,64 @@ function nias_rev_record_order($order_id)
         if ($gross <= 0) {
             continue;
         }
+        $share_count = count($inst);
         foreach ($inst as $uid) {
+            if ($only_user && (int) $uid !== $only_user) {
+                continue;
+            }
             $rate = nias_rev_rate($pid, $uid);
-            $amt  = round($gross * $rate / 100 / count($inst), 2);
+            $amt  = round($gross * $rate / 100 / $share_count, 2);
             $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$t} WHERE order_id = %d AND item_id = %d AND user_id = %d AND status <> 'reversed' AND amount > 0", $order_id, $item_id, $uid));
             if ($exists || $amt <= 0) {
                 continue;
             }
-            $wpdb->insert($t, array('user_id' => $uid, 'order_id' => $order_id, 'item_id' => $item_id, 'course_id' => $pid, 'gross' => $gross, 'rate' => $rate, 'amount' => $amt, 'status' => 'pending', 'created' => $now, 'available_at' => $avail));
-            do_action('nias_rev_earned', $uid, $amt, $pid, $order_id);
+            $ok = $wpdb->insert($t, array('user_id' => $uid, 'order_id' => $order_id, 'item_id' => $item_id, 'course_id' => $pid, 'gross' => $gross, 'rate' => $rate, 'amount' => $amt, 'status' => 'pending', 'created' => $now, 'available_at' => $avail));
+            if ($ok) {
+                $added++;
+                if (!$silent) {
+                    do_action('nias_rev_earned', $uid, $amt, $pid, $order_id);
+                }
+            }
         }
     }
+    return $added;
 }
+
+/** Backfill past completed orders into the earnings ledger (batched AJAX). */
+add_action('wp_ajax_nias_rev_sync_orders', function () {
+    if (!current_user_can('manage_options') || !check_ajax_referer('nias_rev_sync', 'nonce', false)) {
+        wp_send_json_error(array('message' => __('You do not have access.', 'nias-course-widget')), 403);
+    }
+    if (!nias_rev_enabled() || !function_exists('wc_get_orders')) {
+        wp_send_json_error(array('message' => __('Revenue sharing module is not active.', 'nias-course-widget')));
+    }
+    $page      = max(1, (int) ($_POST['page'] ?? 1));
+    $only_user = max(0, (int) ($_POST['user_id'] ?? 0));
+    $batch     = 50;
+    $orders    = wc_get_orders(array(
+        'status'  => 'completed',
+        'limit'   => $batch,
+        'page'    => $page,
+        'orderby' => 'ID',
+        'order'   => 'ASC',
+        'return'  => 'ids',
+    ));
+    $added = 0;
+    foreach ($orders as $oid) {
+        $added += nias_rev_record_order((int) $oid, array(
+            'only_user'      => $only_user,
+            'use_order_date' => true,
+            'silent'         => true,
+        ));
+    }
+    $checked = count($orders);
+    wp_send_json_success(array(
+        'checked'   => $checked,
+        'added'     => $added,
+        'more'      => ($checked === $batch),
+        'next_page' => $page + 1,
+    ));
+});
 
 /** Refund / cancel: reverse the order's shares. */
 function nias_rev_reverse_order($order_id)
@@ -366,6 +429,79 @@ function nias_rev_admin_page()
         echo '<tr><td><a href="' . esc_url(get_edit_user_link((int) $b['user_id'])) . '#nias-rev">' . esc_html($u ? $u->display_name : '#' . $b['user_id']) . '</a></td><td>' . esc_html(nias_rev_money($b['gross'])) . '</td><td>' . esc_html(nias_rev_money($b['available'])) . '</td><td>' . esc_html(nias_rev_money($b['hold'])) . '</td><td>' . esc_html(nias_rev_money($b['paid'])) . '</td><td>' . esc_html(nias_fa_digits($own !== '' ? $own : nias_rev_opt('rate', 70)) . '٪' . ($own !== '' ? '' : ' (' . __('Default', 'nias-course-widget') . ')')) . '</td></tr>';
     }
     echo '</tbody></table></div>';
+    nias_set_card_close();
+
+    $sync_nonce  = wp_create_nonce('nias_rev_sync');
+    $instructors = function_exists('nias_get_instructors') ? nias_get_instructors() : array();
+    nias_set_card_open('<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" stroke="#3858e9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>', __('Sync past completed orders', 'nias-course-widget'));
+    ?>
+    <div class="nias-card-pad nias-stack" id="nias-rev-sync" data-nonce="<?php echo esc_attr($sync_nonce); ?>" data-ajax="<?php echo esc_url(admin_url('admin-ajax.php')); ?>">
+        <div class="nias-row-desc" style="line-height:1.9">
+            <?php echo esc_html__('If an instructor was added or assigned to a course after orders were already completed, use this tool to record past completed orders into the earnings ledger using each order\'s original date. Previously recorded sales are skipped automatically.', 'nias-course-widget'); ?>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+            <select data-nrev-user class="nias-input" style="max-width:260px">
+                <option value="0"><?php echo esc_html__('All instructors', 'nias-course-widget'); ?></option>
+                <?php foreach ($instructors as $iu) : ?>
+                    <option value="<?php echo (int) $iu->ID; ?>"><?php echo esc_html($iu->display_name . ' (' . $iu->user_login . ')'); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <button type="button" class="nias-btn-primary" data-nrev-go style="border:0"><?php echo esc_html__('Sync past orders', 'nias-course-widget'); ?></button>
+        </div>
+        <div data-nrev-status style="font-weight:700;color:#334155"></div>
+    </div>
+    <script>
+    (function () {
+        var box = document.getElementById('nias-rev-sync'); if (!box) return;
+        var btn = box.querySelector('[data-nrev-go]'), sel = box.querySelector('[data-nrev-user]'), st = box.querySelector('[data-nrev-status]');
+        var fa = function (n) { return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }); };
+        var tot = { c: 0, a: 0 };
+        function run(page) {
+            var b = new URLSearchParams();
+            b.append('action', 'nias_rev_sync_orders');
+            b.append('nonce', box.getAttribute('data-nonce'));
+            b.append('page', String(page));
+            b.append('user_id', sel ? sel.value : '0');
+            fetch(box.getAttribute('data-ajax'), { method: 'POST', credentials: 'same-origin', body: b })
+                .then(function (r) { return r.json(); })
+                .then(function (r) {
+                    if (!r || !r.success) {
+                        st.style.color = '#b91c1c';
+                        st.textContent = (r && r.data && r.data.message) || 'خطا در همگام‌سازی';
+                        btn.disabled = false;
+                        return;
+                    }
+                    tot.c += r.data.checked;
+                    tot.a += r.data.added;
+                    if (r.data.more) {
+                        st.style.color = '#334155';
+                        st.textContent = 'در حال بررسی… ' + fa(tot.c) + ' سفارش بررسی شد، ' + fa(tot.a) + ' فروش جدید ثبت شد.';
+                        run(r.data.next_page);
+                        return;
+                    }
+                    st.style.color = '#137a3a';
+                    st.textContent = 'همگام‌سازی انجام شد: ' + fa(tot.c) + ' سفارش تکمیل‌شده بررسی و ' + fa(tot.a) + ' فروش جدید در دفتر درآمد ثبت شد.' + (tot.a > 0 ? ' در حال بارگذاری مجدد…' : '');
+                    btn.disabled = false;
+                    if (tot.a > 0) {
+                        setTimeout(function () { window.location.reload(); }, 1000);
+                    }
+                })
+                .catch(function () {
+                    st.style.color = '#b91c1c';
+                    st.textContent = 'خطای ارتباط؛ دوباره تلاش کنید.';
+                    btn.disabled = false;
+                });
+        }
+        btn.addEventListener('click', function () {
+            tot = { c: 0, a: 0 };
+            btn.disabled = true;
+            st.style.color = '#334155';
+            st.textContent = 'در حال بررسی سفارش‌های تکمیل‌شده…';
+            run(1);
+        });
+    })();
+    </script>
+    <?php
     nias_set_card_close();
     echo '</div></div></div>';
 }

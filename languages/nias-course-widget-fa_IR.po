@@ -6988,3 +6988,23 @@ msgstr "داده‌ای وجود ندارد."
 #: nias-course-widget.php
 msgid "Build, sell and run online courses: lessons and chapters, modern course view, quizzes, certificates, instructors, SpotPlayer licenses and more; with or without WooCommerce and Elementor. Free forever ❤️"
 msgstr "دوره ساز نیاس برای فروش و برگزاری دوره‌های آموزشی؛ با ووکامرس یا بدون آن، و با المنتور (ویجت‌های دوره ساز) یا بدون آن | این افزونه بصورت رایگان منتشر شده و رایگان هم خواهد ماند❤️"
+
+#: inc/revenue.php
+msgid "Revenue sharing module is not active."
+msgstr "ماژول سهم درآمد مدرسین فعال نیست."
+
+#: inc/revenue.php
+msgid "Sync past completed orders"
+msgstr "بازیابی و همگام‌سازی سفارش‌های قبلی"
+
+#: inc/revenue.php
+msgid "If an instructor was added or assigned to a course after orders were already completed, use this tool to record past completed orders into the earnings ledger using each order's original date. Previously recorded sales are skipped automatically."
+msgstr "اگر مدرسی بعد از فروش دوره‌هایش به سایت اضافه شده یا دوره دیرتر به او نسبت داده شده باشد، با این ابزار می‌توانید سهم درآمد سفارش‌های تکمیل‌شدهٔ قبلی را بر اساس تاریخ واقعی هر سفارش در دفتر درآمد ثبت کنید (فروش‌هایی که قبلاً ثبت شده‌اند تکراری نمی‌شوند)."
+
+#: inc/revenue.php
+msgid "All instructors"
+msgstr "همهٔ مدرسین"
+
+#: inc/revenue.php
+msgid "Sync past orders"
+msgstr "همگام‌سازی سفارش‌های قبلی"

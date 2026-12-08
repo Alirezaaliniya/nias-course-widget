@@ -6947,3 +6947,23 @@ msgstr ""
 #: nias-course-widget.php
 msgid "Build, sell and run online courses: lessons and chapters, modern course view, quizzes, certificates, instructors, SpotPlayer licenses and more; with or without WooCommerce and Elementor. Free forever ❤️"
 msgstr ""
+
+#: inc/revenue.php
+msgid "Revenue sharing module is not active."
+msgstr ""
+
+#: inc/revenue.php
+msgid "Sync past completed orders"
+msgstr ""
+
+#: inc/revenue.php
+msgid "If an instructor was added or assigned to a course after orders were already completed, use this tool to record past completed orders into the earnings ledger using each order's original date. Previously recorded sales are skipped automatically."
+msgstr ""
+
+#: inc/revenue.php
+msgid "All instructors"
+msgstr ""
+
+#: inc/revenue.php
+msgid "Sync past orders"
+msgstr ""

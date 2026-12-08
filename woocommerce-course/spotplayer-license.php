@@ -1762,15 +1762,10 @@ function nias_spot_woo_shop_order(WC_Order $ord)
     if ($ord->get_customer_id() !== get_current_user_id()) {
         return;
     }
-    if (!in_array($status = $ord->get_status(), array('processing', 'completed', 'partial-payment'), true)) {
+    if ($ord->get_status() !== 'completed') {
         return;
     }
     if (!count(nias_spot_woo_order_items($ord))) {
-        return;
-    }
-
-    $completed = ($status === 'completed');
-    if (!$completed && (nias_spot_opt('completed') === 'on' || $ord->get_meta('_nias_spot_manual_status') === '1' || $ord->get_created_via() === 'admin')) {
         return;
     }
 
@@ -1785,18 +1780,6 @@ function nias_spot_woo_shop_order(WC_Order $ord)
         } else {
             nias_spot_shop_success($data);
         }
-
-        if ($completed) {
-            return;
-        }
-        foreach ($ord->get_items() as $item) {
-            if (($item instanceof WC_Order_Item_Product) &&
-                (($product = $item->get_product()) instanceof WC_Product) &&
-                !($product->is_downloadable() || nias_spot_product_course($product))) {
-                return;
-            }
-        }
-        $ord->update_status('completed');
     } catch (Exception $ex) {
         nias_spot_shop_failed($ex->getMessage());
     }
@@ -1835,7 +1818,7 @@ function nias_spot_woo_shortcode()
 
     if (isset($_GET['spo'])) {
         $ord = wc_get_order($_GET['spo']);
-        if (!$ord || $ord->get_customer_id() !== $uid) {
+        if (!$ord || $ord->get_customer_id() !== $uid || $ord->get_status() !== 'completed') {
             return '<script type="application/javascript">window.location.href = "' . esc_url(get_home_url()) . '"</script>';
         }
     }
@@ -1849,7 +1832,7 @@ function nias_spot_woo_shortcode()
         ?>
         <div id="nias-sp_courses">
             <?php
-            foreach (wc_get_orders(array('customer' => $uid, 'limit' => -1)) as $ord) {
+            foreach (wc_get_orders(array('customer' => $uid, 'status' => 'completed', 'limit' => -1)) as $ord) {
                 $licenses = nias_spot_woo_course_licenses($ord);
                 if ($licenses) {
                     foreach (nias_spot_woo_order_items($ord, true) as $p) {
@@ -2487,17 +2470,11 @@ function nias_spot_woo_order_license_request(WC_Order $ord, $admin = false)
     if (!count($courses = nias_spot_woo_order_items($ord))) {
         return null;
     }
-    if (!$admin) {
-        $status = $ord->get_status();
-        if (!in_array($status, array('processing', 'completed', 'partial-payment'), true)) {
-            return null;
-        }
-        if ($status !== 'completed' && (nias_spot_opt('completed') === 'on' || $ord->get_meta('_nias_spot_manual_status') === '1' || $ord->get_created_via() === 'admin')) {
-            return null;
-        }
-        if ($ord->get_date_created()->getTimestamp() < (int) nias_spot_opt('time', 0)) {
-            return null;
-        }
+    if ($ord->get_status() !== 'completed') {
+        return null;
+    }
+    if (!$admin && ($ord->get_date_created()->getTimestamp() < (int) nias_spot_opt('time', 0))) {
+        return null;
     }
 
     global $wpdb;
@@ -2598,6 +2575,9 @@ function nias_spot_edd_payment_license_request(EDD_Payment $pay, $admin = false)
         return $data;
     }
     if (!count($courses = nias_spot_edd_payment_items($pay))) {
+        return null;
+    }
+    if (!in_array(edd_get_payment_status($pay), array('complete', 'publish'), true)) {
         return null;
     }
     if (!$admin && (strtotime(edd_get_payment_completed_date($pay->ID)) < (int) nias_spot_opt('time', 0))) {
