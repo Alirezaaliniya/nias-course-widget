@@ -837,11 +837,14 @@ function nias_modern_course_assets()
     /* Nias player inside lesson content */
     .nias-vp-wrap{width:100%;margin:10px 0;border-radius:12px;overflow:hidden;background:#000}
     /* Waveform audio player used inside lesson content */
-    .nias-ap{--nias-ap-accent:#1e83f0;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;max-width:none;margin:10px 0;padding:12px 16px;border-radius:16px;background:linear-gradient(135deg,#f3f7fb,#e9eef5);border:1px solid #e2e8f0;direction:ltr}
+    .nias-ap{--nias-ap-accent:#1e83f0;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;max-width:none;margin:10px 0;padding:12px 16px;border-radius:16px;background:linear-gradient(135deg,#f3f7fb,#e9eef5);border:1px solid #e2e8f0;direction:ltr}
     .nias-ap *{box-sizing:border-box}
-    .nias-ap-btn{width:46px;height:46px;flex:none;border:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--nias-ap-accent);box-shadow:0 8px 18px -6px rgba(30,131,240,.7);transition:transform .15s}
+    .nias-ap-btn{width:46px;height:46px;flex:none;border:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--nias-ap-accent);box-shadow:0 8px 18px -6px rgba(30,131,240,.55);transition:transform .15s}
     .nias-ap-btn:hover{transform:scale(1.07)}
     .nias-ap-btn svg{width:20px;height:20px;fill:currentColor}
+    .nias-ap-ctrl{display:flex;align-items:center;gap:6px;flex:none}
+    .nias-ap-skip,.nias-ap-rate{height:32px;min-width:34px;padding:0 8px;border:1px solid #dbe3ef;border-radius:9px;background:#fff;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,color .15s,border-color .15s}
+    .nias-ap-skip:hover,.nias-ap-rate:hover,.nias-ap-rate.on{border-color:var(--nias-ap-accent);color:var(--nias-ap-accent)}
     .nias-ap-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
     .nias-ap-wave{display:flex;align-items:center;justify-content:space-between;gap:2px;height:30px;cursor:pointer;direction:ltr;overflow:hidden}
     .nias-ap-bar{flex:0 0 3px;width:3px;min-height:4px;border-radius:99px;background:rgba(30,60,90,.18);transition:background .15s,transform .15s}
@@ -858,44 +861,115 @@ function nias_modern_course_assets()
         var PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
 
         /* ---- waveform audio ---- */
+        function audioCfg() {
+            var c = window.NIAS_PLAYER_CONFIG || {}, ctrl = c.controls || {};
+            var maxSpd = Math.max(1, Math.min(2, Number(c.maxSpeed) || 2));
+            var raw = Array.isArray(c.speeds) && c.speeds.length ? c.speeds : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+            var speeds = raw.map(Number).filter(function (s) { return s > 0 && s <= maxSpd; });
+            if (!speeds.length) { speeds = [1]; }
+            return {
+                accent: c.accent || '#1e83f0',
+                showSkip: ctrl.skip !== false,
+                showTime: ctrl.time !== false,
+                showSpeed: ctrl.speed !== false,
+                skipSeconds: Math.max(3, Math.min(60, Number(c.skipSeconds) || 10)),
+                speeds: speeds,
+                defaultSpeed: Math.max(0.5, Math.min(maxSpd, Number(c.defaultSpeed) || 1)),
+                maxSpeed: maxSpd,
+                preload: c.preload || 'metadata',
+                remember: c.remember !== false,
+                seekLock: c.seekLock || 'off',
+                pauseHidden: !!c.pauseHidden,
+                blockContext: !!(c.blockContext || c.noDownload),
+                noDownload: !!c.noDownload
+            };
+        }
+        function readAudioPrefs() { try { return JSON.parse(localStorage.getItem('nias_player_prefs_v1')) || {}; } catch (e) { return {}; } }
+        function writeAudioPrefs(p) { try { localStorage.setItem('nias_player_prefs_v1', JSON.stringify(p)); } catch (e) {} }
         function buildAudio(box) {
             if (!box || box.getAttribute('data-nias-ap-ready') === '1') { return; }
             var src = box.getAttribute('data-src');
             if (!src) { return; }
             box.setAttribute('data-nias-ap-ready', '1');
-            var NB = Math.max(24, Math.min(160, Math.floor(((box.clientWidth || 600) - 92) / 6))), bars = '';
+            var cfg = audioCfg();
+            if (cfg.accent) { box.style.setProperty('--nias-ap-accent', cfg.accent); }
+            if (cfg.blockContext) { box.addEventListener('contextmenu', function (ev) { ev.preventDefault(); }); }
+            var NB = Math.max(24, Math.min(160, Math.floor(((box.clientWidth || 600) - 180) / 6))), bars = '';
             for (var i = 0; i < NB; i++) {
                 var r = Math.abs(Math.sin((i + 1) * 12.9898) * 43758.5453); r -= Math.floor(r);
                 bars += '<span class="nias-ap-bar" data-i="' + i + '" style="height:' + Math.round(24 + r * 76) + '%"></span>';
             }
             function fa(n) { return String(n).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }); }
             function fmt(t) { t = Math.max(0, Math.floor(t||0)); var m = Math.floor(t/60), s = t%60; return fa(m)+':'+fa(s<10?'0'+s:s); }
+            var initSpeed = cfg.defaultSpeed;
+            if (cfg.remember) {
+                var saved = Number(readAudioPrefs().speed);
+                if (saved > 0 && saved <= cfg.maxSpeed) { initSpeed = saved; }
+            }
+            var ctrlHtml = '<div class="nias-ap-ctrl">';
+            if (cfg.showSkip) { ctrlHtml += '<button type="button" class="nias-ap-skip" data-act="back" aria-label="' + fa(cfg.skipSeconds) + ' ثانیه عقب">-' + fa(cfg.skipSeconds) + '</button>'; }
+            ctrlHtml += '<button type="button" class="nias-ap-btn" data-act="toggle" aria-label="پخش/توقف">' + PLAY + '</button>';
+            if (cfg.showSkip) { ctrlHtml += '<button type="button" class="nias-ap-skip" data-act="fwd" aria-label="' + fa(cfg.skipSeconds) + ' ثانیه جلو">+' + fa(cfg.skipSeconds) + '</button>'; }
+            if (cfg.showSpeed && cfg.speeds.length > 1) { ctrlHtml += '<button type="button" class="nias-ap-rate' + (initSpeed !== 1 ? ' on' : '') + '" data-act="rate" aria-label="سرعت پخش">' + fa(initSpeed) + '×</button>'; }
+            ctrlHtml += '</div>';
             box.innerHTML =
-                '<button type="button" class="nias-ap-btn" data-act="toggle" aria-label="پخش/توقف">' + PLAY + '</button>' +
+                ctrlHtml +
                 '<div class="nias-ap-main"><div class="nias-ap-wave" role="slider" aria-label="نوار پخش صوت">' + bars + '</div>' +
-                '<div class="nias-ap-time"><span class="cur">۰:۰۰</span><span class="sep">/</span><span class="dur">۰:۰۰</span></div></div>';
-            var a = document.createElement('audio'); a.preload = 'metadata'; a.src = src;
+                (cfg.showTime ? '<div class="nias-ap-time"><span class="cur">۰:۰۰</span><span class="sep">/</span><span class="dur">۰:۰۰</span></div>' : '') + '</div>';
+            var a = document.createElement('audio');
+            a.preload = cfg.preload;
+            a.setAttribute('controlsList', 'nodownload noremoteplayback');
+            if (cfg.noDownload) { try { a.disableRemotePlayback = true; } catch (e) {} }
+            a.src = src;
+            a.playbackRate = initSpeed;
             box.appendChild(a);
             var btn = box.querySelector('[data-act="toggle"]');
+            var backBtn = box.querySelector('[data-act="back"]'), fwdBtn = box.querySelector('[data-act="fwd"]'), rateBtn = box.querySelector('[data-act="rate"]');
             var curEl = box.querySelector('.cur'), durEl = box.querySelector('.dur');
             var barEls = box.querySelectorAll('.nias-ap-bar');
+            var maxReached = 0;
+            function seekTo(target) {
+                if (!a.duration) { return; }
+                target = Math.max(0, Math.min(a.duration - 0.1, target));
+                if (cfg.seekLock !== 'off' && target > maxReached + 0.5) { target = maxReached; }
+                try { a.currentTime = target; } catch (e) {}
+                paint();
+            }
             function paint() {
                 var d = a.duration||0, lit = d ? Math.round(a.currentTime/d*NB) : 0;
+                if (a.currentTime > maxReached) { maxReached = a.currentTime; }
                 for (var i=0;i<barEls.length;i++) { barEls[i].classList.toggle('on', i<lit); }
-                curEl.textContent = fmt(a.currentTime);
+                if (curEl) { curEl.textContent = fmt(a.currentTime); }
             }
             btn.addEventListener('click', function () { a.paused ? a.play() : a.pause(); });
-            a.addEventListener('play',           function () { btn.innerHTML = PAUSE; });
+            if (backBtn) { backBtn.addEventListener('click', function () { seekTo(a.currentTime - cfg.skipSeconds); }); }
+            if (fwdBtn) { fwdBtn.addEventListener('click', function () { seekTo(a.currentTime + cfg.skipSeconds); }); }
+            if (rateBtn) {
+                rateBtn.addEventListener('click', function () {
+                    var next = cfg.speeds[(cfg.speeds.indexOf(a.playbackRate) + 1) % cfg.speeds.length];
+                    a.playbackRate = next;
+                    rateBtn.textContent = fa(next) + '×';
+                    rateBtn.classList.toggle('on', next !== 1);
+                    if (cfg.remember) { var p = readAudioPrefs(); p.speed = next; writeAudioPrefs(p); }
+                });
+            }
+            a.addEventListener('ratechange', function () {
+                if (a.playbackRate > cfg.maxSpeed + 0.01) { a.playbackRate = cfg.maxSpeed; }
+                if (rateBtn) { rateBtn.textContent = fa(a.playbackRate) + '×'; rateBtn.classList.toggle('on', a.playbackRate !== 1); }
+            });
+            a.addEventListener('play',           function () { if (a.playbackRate > cfg.maxSpeed + 0.01) { a.playbackRate = cfg.maxSpeed; } btn.innerHTML = PAUSE; });
             a.addEventListener('pause',          function () { btn.innerHTML = PLAY; });
-            a.addEventListener('loadedmetadata', function () { durEl.textContent = fmt(a.duration); paint(); });
+            a.addEventListener('loadedmetadata', function () { if (durEl) { durEl.textContent = fmt(a.duration); } a.playbackRate = initSpeed; paint(); });
             a.addEventListener('timeupdate', paint);
             a.addEventListener('ended',          function () { btn.innerHTML = PLAY; paint(); });
             box.querySelector('.nias-ap-wave').addEventListener('click', function (ev) {
                 if (!a.duration) { return; }
                 var r = this.getBoundingClientRect(), f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
-                try { a.currentTime = f * a.duration; } catch(e){}
-                paint();
+                seekTo(f * a.duration);
             });
+            if (cfg.pauseHidden) {
+                document.addEventListener('visibilitychange', function () { if (document.hidden && !a.paused) { a.pause(); } });
+            }
         }
 
         /* ---- Nias player for videos inside the content ---- */
@@ -2042,7 +2116,33 @@ function nias_modern_course_script()
         // completion all work exactly like video lessons.
         NMC.prototype.buildAudio = function (stage, cur) {
             var self = this, NB = 56;
+            var rawCfg = window.NIAS_PLAYER_CONFIG || {}, ctrl = rawCfg.controls || {};
+            var maxSpd = Math.max(1, Math.min(2, Number(rawCfg.maxSpeed) || 2));
+            var rawRates = Array.isArray(rawCfg.speeds) && rawCfg.speeds.length ? rawCfg.speeds : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+            var rates = rawRates.map(Number).filter(function (s) { return s > 0 && s <= maxSpd; });
+            if (!rates.length) { rates = [1]; }
+            var defSpd = Math.max(0.5, Math.min(maxSpd, Number(rawCfg.defaultSpeed) || 1));
+            var skipSec = Math.max(3, Math.min(60, Number(rawCfg.skipSeconds) || 10));
+            var showSkip = ctrl.skip !== false;
+            var showTime = ctrl.time !== false;
+            var showSpeed = ctrl.speed !== false && rates.length > 1;
+            var seekLock = rawCfg.seekLock || 'off';
+            var completePct = Number(rawCfg.completePct) || 90;
+            var pauseHidden = !!rawCfg.pauseHidden;
+            var blockContext = !!(rawCfg.blockContext || rawCfg.noDownload);
+            var noDownload = !!rawCfg.noDownload;
+            var remember = rawCfg.remember !== false;
+            var initSpeed = defSpd;
+            if (remember) {
+                try {
+                    var prefSpd = Number((JSON.parse(localStorage.getItem('nias_player_prefs_v1')) || {}).speed);
+                    if (prefSpd > 0 && prefSpd <= maxSpd) { initSpeed = prefSpd; }
+                } catch (e) {}
+            }
+
             var au = el('div', { 'class': 'nmc-audio' });
+            if (rawCfg.accent) { au.style.setProperty('--nmc-accent', rawCfg.accent); }
+            if (blockContext) { au.addEventListener('contextmenu', function (ev) { ev.preventDefault(); }); }
 
             var bars = '';
             for (var bi = 0; bi < NB; bi++) {
@@ -2057,27 +2157,46 @@ function nias_modern_course_script()
                 '<div class="nmc-audio-name">' + esc(cur.title) + '</div>' +
                 // Media controls read left→right (like the video player): the
                 // timeline starts at the current time and ends at the duration.
-                '<div class="nmc-audio-track"><span class="nmc-audio-t cur">۰:۰۰</span>' +
+                '<div class="nmc-audio-track">' + (showTime ? '<span class="nmc-audio-t cur">۰:۰۰</span>' : '') +
                     '<div class="nmc-audio-wave" role="slider" aria-label="نوار پخش صوت">' + bars + '</div>' +
-                    '<span class="nmc-audio-t dur">۰:۰۰</span></div>' +
+                    (showTime ? '<span class="nmc-audio-t dur">۰:۰۰</span>' : '') + '</div>' +
                 '<div class="nmc-audio-controls">' +
-                    '<button type="button" class="nmc-audio-skip" data-act="back" aria-label="۱۵ ثانیه عقب">' + ICON.back15 + '</button>' +
+                    (showSkip ? '<button type="button" class="nmc-audio-skip" data-act="back" aria-label="' + fa(skipSec) + ' ثانیه عقب">' + ICON.back15 + '</button>' : '') +
                     '<button type="button" class="nmc-audio-btn" data-act="toggle" aria-label="پخش/توقف">' + ICON.playBig + '</button>' +
-                    '<button type="button" class="nmc-audio-skip" data-act="fwd" aria-label="۱۵ ثانیه جلو">' + ICON.fwd15 + '</button>' +
-                    '<button type="button" class="nmc-audio-rate" data-act="rate" aria-label="سرعت پخش">' + fa(1) + '×</button>' +
+                    (showSkip ? '<button type="button" class="nmc-audio-skip" data-act="fwd" aria-label="' + fa(skipSec) + ' ثانیه جلو">' + ICON.fwd15 + '</button>' : '') +
+                    (showSpeed ? '<button type="button" class="nmc-audio-rate' + (initSpeed !== 1 ? ' on' : '') + '" data-act="rate" aria-label="سرعت پخش">' + fa(initSpeed) + '×</button>' : '') +
                 '</div>';
 
-            var a = el('audio', { src: cur.videoSrc, preload: 'metadata' });
+            var a = el('audio', { src: cur.videoSrc, preload: rawCfg.preload || 'metadata' });
+            a.setAttribute('controlsList', 'nodownload noremoteplayback');
+            if (noDownload) { try { a.disableRemotePlayback = true; } catch (e) {} }
+            a.playbackRate = initSpeed;
             au.appendChild(a);
             stage.appendChild(au);
             this._video = a;
 
             var btn = au.querySelector('[data-act="toggle"]');
+            var backBtn = au.querySelector('[data-act="back"]');
+            var fwdBtn = au.querySelector('[data-act="fwd"]');
+            var rateBtn = au.querySelector('[data-act="rate"]');
             var wave = au.querySelector('.nmc-audio-wave');
             var curEl = au.querySelector('.cur');
             var durEl = au.querySelector('.dur');
             var barEls = au.querySelectorAll('.nmc-audio-bar');
+            var maxReached = 0;
 
+            function isSeekLocked() {
+                if (seekLock === 'off') { return false; }
+                if (seekLock === 'first' && self.pctOf(cur.id) >= completePct) { return false; }
+                return true;
+            }
+            function seekTo(target) {
+                if (!a.duration) { return; }
+                target = Math.max(0, Math.min(a.duration - 0.1, target));
+                if (isSeekLocked() && target > maxReached + 0.5) { target = maxReached; }
+                try { a.currentTime = target; } catch (e) {}
+                paint();
+            }
             function fmt(t) {
                 t = Math.max(0, Math.floor(t || 0));
                 var m = Math.floor(t / 60), s = t % 60;
@@ -2085,35 +2204,64 @@ function nias_modern_course_script()
             }
             function paint() {
                 var d = a.duration || 0, lit = d ? Math.round(a.currentTime / d * NB) : 0;
+                if (a.currentTime > maxReached) { maxReached = a.currentTime; }
                 for (var i = 0; i < barEls.length; i++) {
                     if ((i < lit) !== barEls[i].classList.contains('on')) {
                         barEls[i].classList.toggle('on', i < lit);
                     }
                 }
-                curEl.textContent = fmt(a.currentTime);
+                if (curEl) { curEl.textContent = fmt(a.currentTime); }
             }
 
             btn.addEventListener('click', function () { if (a.paused) { a.play(); } else { a.pause(); } });
-            au.querySelector('[data-act="back"]').addEventListener('click', function () { try { a.currentTime = Math.max(0, a.currentTime - 15); } catch (e) {} paint(); });
-            au.querySelector('[data-act="fwd"]').addEventListener('click', function () { if (a.duration) { try { a.currentTime = Math.min(a.duration - 0.1, a.currentTime + 15); } catch (e) {} paint(); } });
-            var rates = [1, 1.25, 1.5, 1.75, 2, 0.75], rateBtn = au.querySelector('[data-act="rate"]');
-            rateBtn.addEventListener('click', function () {
-                var i = (rates.indexOf(a.playbackRate) + 1) % rates.length;
-                a.playbackRate = rates[i];
-                rateBtn.textContent = fa(rates[i]) + '×';
-                rateBtn.classList.toggle('on', rates[i] !== 1);
+            if (backBtn) { backBtn.addEventListener('click', function () { seekTo(a.currentTime - skipSec); }); }
+            if (fwdBtn) { fwdBtn.addEventListener('click', function () { seekTo(a.currentTime + skipSec); }); }
+            if (rateBtn) {
+                rateBtn.addEventListener('click', function () {
+                    var i = (rates.indexOf(a.playbackRate) + 1) % rates.length;
+                    a.playbackRate = rates[i];
+                    rateBtn.textContent = fa(rates[i]) + '×';
+                    rateBtn.classList.toggle('on', rates[i] !== 1);
+                    if (remember) {
+                        try {
+                            var p = JSON.parse(localStorage.getItem('nias_player_prefs_v1')) || {};
+                            p.speed = rates[i];
+                            localStorage.setItem('nias_player_prefs_v1', JSON.stringify(p));
+                        } catch (e) {}
+                    }
+                });
+            }
+            a.addEventListener('ratechange', function () {
+                if (a.playbackRate > maxSpd + 0.01) { a.playbackRate = maxSpd; }
+                if (rateBtn) {
+                    rateBtn.textContent = fa(a.playbackRate) + '×';
+                    rateBtn.classList.toggle('on', a.playbackRate !== 1);
+                }
             });
-            a.addEventListener('play', function () { au.classList.add('playing'); btn.innerHTML = ICON.pauseBig; });
+            a.addEventListener('play', function () {
+                if (a.playbackRate > maxSpd + 0.01) { a.playbackRate = maxSpd; }
+                au.classList.add('playing'); btn.innerHTML = ICON.pauseBig;
+            });
             a.addEventListener('pause', function () { au.classList.remove('playing'); btn.innerHTML = ICON.playBig; });
-            a.addEventListener('loadedmetadata', function (e) { durEl.textContent = fmt(a.duration); self.onVideoLoaded(e); paint(); });
+            a.addEventListener('loadedmetadata', function (e) {
+                if (durEl) { durEl.textContent = fmt(a.duration); }
+                a.playbackRate = initSpeed;
+                self.onVideoLoaded(e);
+                if (a.currentTime > maxReached) { maxReached = a.currentTime; }
+                paint();
+            });
             a.addEventListener('timeupdate', function (e) { self.onVideoTime(e); paint(); });
             a.addEventListener('ended', function () { self.onVideoEnded(); paint(); });
             wave.addEventListener('click', function (ev) {
                 if (!a.duration) { return; }
                 var r = wave.getBoundingClientRect(), f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
-                try { a.currentTime = f * a.duration; } catch (e) {}
-                paint();
+                seekTo(f * a.duration);
             });
+            if (pauseHidden) {
+                document.addEventListener('visibilitychange', function () {
+                    if (self._video === a && document.hidden && !a.paused) { a.pause(); }
+                });
+            }
         };
 
         // ---- info bar ----

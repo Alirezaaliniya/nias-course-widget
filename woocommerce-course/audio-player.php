@@ -31,13 +31,19 @@ function nias_audio_player_assets()
         return;
     }
     $printed = true;
+    if (function_exists('nias_player_print_config')) {
+        nias_player_print_config();
+    }
     ?>
     <style>
-    .nias-ap{--nias-ap-accent:#1e83f0;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;max-width:none;margin:10px 0;padding:12px 16px;border-radius:16px;background:linear-gradient(135deg,#f3f7fb,#e9eef5);border:1px solid #e2e8f0;direction:ltr}
+    .nias-ap{--nias-ap-accent:#1e83f0;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;max-width:none;margin:10px 0;padding:12px 16px;border-radius:16px;background:linear-gradient(135deg,#f3f7fb,#e9eef5);border:1px solid #e2e8f0;direction:ltr}
     .nias-ap *{box-sizing:border-box}
-    .nias-ap-btn{width:46px;height:46px;flex:none;border:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--nias-ap-accent);box-shadow:0 8px 18px -6px rgba(30,131,240,.7);transition:transform .15s}
+    .nias-ap-btn{width:46px;height:46px;flex:none;border:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--nias-ap-accent);box-shadow:0 8px 18px -6px rgba(30,131,240,.55);transition:transform .15s}
     .nias-ap-btn:hover{transform:scale(1.07)}
     .nias-ap-btn svg{width:20px;height:20px;fill:currentColor}
+    .nias-ap-ctrl{display:flex;align-items:center;gap:6px;flex:none}
+    .nias-ap-skip,.nias-ap-rate{height:32px;min-width:34px;padding:0 8px;border:1px solid #dbe3ef;border-radius:9px;background:#fff;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,color .15s,border-color .15s}
+    .nias-ap-skip:hover,.nias-ap-rate:hover,.nias-ap-rate.on{border-color:var(--nias-ap-accent);color:var(--nias-ap-accent)}
     .nias-ap-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
     .nias-ap-wave{display:flex;align-items:center;justify-content:space-between;gap:2px;height:30px;cursor:pointer;direction:ltr;overflow:hidden}
     .nias-ap-bar{flex:0 0 3px;width:3px;min-height:4px;border-radius:99px;background:rgba(30,60,90,.18);transition:background .15s,transform .15s}
@@ -59,6 +65,35 @@ function nias_audio_player_assets()
         }
         var PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
         var PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+        var PREFS_KEY = 'nias_player_prefs_v1';
+        function readPrefs() { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch (e) { return {}; } }
+        function writePrefs(p) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) {} }
+
+        function getCfg() {
+            var c = window.NIAS_PLAYER_CONFIG || {};
+            var ctrl = c.controls || {};
+            var maxSpd = Math.max(1, Math.min(2, Number(c.maxSpeed) || 2));
+            var rawSpeeds = Array.isArray(c.speeds) && c.speeds.length ? c.speeds : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+            var speeds = rawSpeeds.map(Number).filter(function (s) { return s > 0 && s <= maxSpd; });
+            if (!speeds.length) { speeds = [1]; }
+            var defSpd = Math.max(0.5, Math.min(maxSpd, Number(c.defaultSpeed) || 1));
+            return {
+                accent: c.accent || '#1e83f0',
+                showSkip: ctrl.skip !== false,
+                showTime: ctrl.time !== false,
+                showSpeed: ctrl.speed !== false,
+                skipSeconds: Math.max(3, Math.min(60, Number(c.skipSeconds) || 10)),
+                speeds: speeds,
+                defaultSpeed: defSpd,
+                maxSpeed: maxSpd,
+                preload: c.preload || 'metadata',
+                remember: c.remember !== false,
+                seekLock: c.seekLock || 'off',
+                pauseHidden: !!c.pauseHidden,
+                blockContext: !!(c.blockContext || c.noDownload),
+                noDownload: !!c.noDownload
+            };
+        }
 
         function build(box) {
             if (!box || box.getAttribute('data-nias-ap-ready') === '1') { return; }
@@ -66,52 +101,132 @@ function nias_audio_player_assets()
             if (!src) { return; }
             box.setAttribute('data-nias-ap-ready', '1');
 
-            var NB = Math.max(24, Math.min(160, Math.floor(((box.clientWidth || 600) - 92) / 6))), bars = '';
+            var cfg = getCfg();
+            if (cfg.accent) { box.style.setProperty('--nias-ap-accent', cfg.accent); }
+            if (cfg.blockContext) {
+                box.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+            }
+
+            var NB = Math.max(24, Math.min(160, Math.floor(((box.clientWidth || 600) - 180) / 6))), bars = '';
             for (var i = 0; i < NB; i++) {
                 var r = Math.abs(Math.sin((i + 1) * 12.9898) * 43758.5453);
                 r = r - Math.floor(r);
                 bars += '<span class="nias-ap-bar" data-i="' + i + '" style="height:' + Math.round(24 + r * 76) + '%"></span>';
             }
+
+            var initSpeed = cfg.defaultSpeed;
+            if (cfg.remember) {
+                var saved = Number(readPrefs().speed);
+                if (saved > 0 && saved <= cfg.maxSpeed) { initSpeed = saved; }
+            }
+
+            var ctrlHtml = '<div class="nias-ap-ctrl">';
+            if (cfg.showSkip) {
+                ctrlHtml += '<button type="button" class="nias-ap-skip" data-act="back" aria-label="' + fa(cfg.skipSeconds) + ' ثانیه عقب">-' + fa(cfg.skipSeconds) + '</button>';
+            }
+            ctrlHtml += '<button type="button" class="nias-ap-btn" data-act="toggle" aria-label="پخش/توقف">' + PLAY + '</button>';
+            if (cfg.showSkip) {
+                ctrlHtml += '<button type="button" class="nias-ap-skip" data-act="fwd" aria-label="' + fa(cfg.skipSeconds) + ' ثانیه جلو">+' + fa(cfg.skipSeconds) + '</button>';
+            }
+            if (cfg.showSpeed && cfg.speeds.length > 1) {
+                ctrlHtml += '<button type="button" class="nias-ap-rate' + (initSpeed !== 1 ? ' on' : '') + '" data-act="rate" aria-label="سرعت پخش">' + fa(initSpeed) + '×</button>';
+            }
+            ctrlHtml += '</div>';
+
             box.innerHTML =
-                '<button type="button" class="nias-ap-btn" data-act="toggle" aria-label="پخش/توقف">' + PLAY + '</button>' +
+                ctrlHtml +
                 '<div class="nias-ap-main">' +
                     '<div class="nias-ap-wave" role="slider" aria-label="نوار پخش صوت">' + bars + '</div>' +
-                    '<div class="nias-ap-time"><span class="cur">۰:۰۰</span><span class="sep">/</span><span class="dur">۰:۰۰</span></div>' +
+                    (cfg.showTime ? '<div class="nias-ap-time"><span class="cur">۰:۰۰</span><span class="sep">/</span><span class="dur">۰:۰۰</span></div>' : '') +
                 '</div>';
 
             var a = document.createElement('audio');
-            a.preload = 'metadata';
+            a.preload = cfg.preload;
+            a.setAttribute('controlsList', 'nodownload noremoteplayback');
+            if (cfg.noDownload) {
+                try { a.disableRemotePlayback = true; } catch (e) {}
+            }
             a.src = src;
+            a.playbackRate = initSpeed;
             box.appendChild(a);
 
             var btn = box.querySelector('[data-act="toggle"]');
+            var backBtn = box.querySelector('[data-act="back"]');
+            var fwdBtn = box.querySelector('[data-act="fwd"]');
+            var rateBtn = box.querySelector('[data-act="rate"]');
             var wave = box.querySelector('.nias-ap-wave');
             var curEl = box.querySelector('.cur');
             var durEl = box.querySelector('.dur');
             var barEls = box.querySelectorAll('.nias-ap-bar');
+            var maxReached = 0;
+
+            function seekTo(target) {
+                if (!a.duration) { return; }
+                target = Math.max(0, Math.min(a.duration - 0.1, target));
+                if (cfg.seekLock !== 'off' && target > maxReached + 0.5) {
+                    target = maxReached;
+                }
+                try { a.currentTime = target; } catch (e) {}
+                paint();
+            }
 
             function paint() {
                 var d = a.duration || 0, lit = d ? Math.round(a.currentTime / d * NB) : 0;
+                if (a.currentTime > maxReached) { maxReached = a.currentTime; }
                 for (var i = 0; i < barEls.length; i++) {
                     if ((i < lit) !== barEls[i].classList.contains('on')) {
                         barEls[i].classList.toggle('on', i < lit);
                     }
                 }
-                curEl.textContent = fmt(a.currentTime);
+                if (curEl) { curEl.textContent = fmt(a.currentTime); }
             }
 
             btn.addEventListener('click', function () { if (a.paused) { a.play(); } else { a.pause(); } });
-            a.addEventListener('play', function () { btn.innerHTML = PAUSE; });
+            if (backBtn) { backBtn.addEventListener('click', function () { seekTo(a.currentTime - cfg.skipSeconds); }); }
+            if (fwdBtn) { fwdBtn.addEventListener('click', function () { seekTo(a.currentTime + cfg.skipSeconds); }); }
+            if (rateBtn) {
+                rateBtn.addEventListener('click', function () {
+                    var idx = cfg.speeds.indexOf(a.playbackRate);
+                    var next = cfg.speeds[(idx + 1) % cfg.speeds.length];
+                    a.playbackRate = next;
+                    rateBtn.textContent = fa(next) + '×';
+                    rateBtn.classList.toggle('on', next !== 1);
+                    if (cfg.remember) {
+                        var p = readPrefs(); p.speed = next; writePrefs(p);
+                    }
+                });
+            }
+            a.addEventListener('ratechange', function () {
+                if (a.playbackRate > cfg.maxSpeed + 0.01) {
+                    a.playbackRate = cfg.maxSpeed;
+                }
+                if (rateBtn) {
+                    rateBtn.textContent = fa(a.playbackRate) + '×';
+                    rateBtn.classList.toggle('on', a.playbackRate !== 1);
+                }
+            });
+            a.addEventListener('play', function () {
+                if (a.playbackRate > cfg.maxSpeed + 0.01) { a.playbackRate = cfg.maxSpeed; }
+                btn.innerHTML = PAUSE;
+            });
             a.addEventListener('pause', function () { btn.innerHTML = PLAY; });
-            a.addEventListener('loadedmetadata', function () { durEl.textContent = fmt(a.duration); paint(); });
+            a.addEventListener('loadedmetadata', function () {
+                if (durEl) { durEl.textContent = fmt(a.duration); }
+                a.playbackRate = initSpeed;
+                paint();
+            });
             a.addEventListener('timeupdate', paint);
             a.addEventListener('ended', function () { btn.innerHTML = PLAY; paint(); });
             wave.addEventListener('click', function (ev) {
                 if (!a.duration) { return; }
                 var r = wave.getBoundingClientRect(), f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
-                try { a.currentTime = f * a.duration; } catch (e) {}
-                paint();
+                seekTo(f * a.duration);
             });
+            if (cfg.pauseHidden) {
+                document.addEventListener('visibilitychange', function () {
+                    if (document.hidden && !a.paused) { a.pause(); }
+                });
+            }
         }
 
         function scan(root) {
