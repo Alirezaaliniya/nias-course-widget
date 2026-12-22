@@ -32,3 +32,12 @@ foreach (new DirectoryIterator($dir) as $file) {
 }
 
 fwrite(STDOUT, "prune-mpdf-fonts: removed {$removed} unused file(s) from vendor/mpdf/mpdf/ttfonts.\n");
+
+// Remove Khmer, Thai and Lao line-breaking dictionaries (not used for Persian/English PDFs).
+$dataDir = dirname(__DIR__) . '/vendor/mpdf/mpdf/data';
+foreach (['linebrdictK.dat', 'linebrdictT.dat', 'linebrdictL.dat'] as $dict) {
+	$p = $dataDir . '/' . $dict;
+	if (is_file($p)) {
+		@unlink($p);
+	}
+}
