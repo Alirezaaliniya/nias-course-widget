@@ -5,7 +5,7 @@ Donate link: https://nias.ir/
 Requires at least: 5.8
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 2.0.1
+Stable tag: 2.1.0
 License: GPLv2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -114,6 +114,16 @@ Ask in our Telegram channel and group: [t.me/niasir](https://t.me/niasir), or on
 6. Optional modules you can switch on one by one.
 
 == Changelog ==
+
+= 2.1.0 =
+
+* **SpotPlayer Licenses:** Restricted license generation and display strictly to completed WooCommerce orders (and completed EDD payments), preventing accidental issuance on failed, pending, on-hold, processing, or manually saved non-completed orders.
+* **SpotPlayer Course Reuse:** Improved multi-course license handling to reuse existing customer licenses per course and avoid duplicate issuance across orders.
+* **Instructor Earnings:** Added a batched "Sync past completed orders" tool in the Instructor Earnings screen to backfill revenue for previously completed orders using each order's original completion date (for all instructors or a selected instructor).
+* **Audio Players:** Connected global player settings (accent color, playback speed list/default/max cap, remembered speed, skip seconds, seek lock, pause when tab is hidden, right-click / no-download protection, and preload) to both the modern course audio player and the standalone waveform audio player.
+* **Certificates:** Enhanced certificate display styling and layout.
+* **Settings Panel:** Added a "Documentation & User Guide" button next to the version badge in the settings top bar.
+* **Package Cleanup & Stability:** Removed unused mPDF fonts, assets, and temporary files to significantly reduce plugin size, along with general code improvements and tested compatibility up to WordPress 7.1.4.
 
 = 2.0.0 =
 
