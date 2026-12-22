@@ -7008,3 +7008,7 @@ msgstr "همهٔ مدرسین"
 #: inc/revenue.php
 msgid "Sync past orders"
 msgstr "همگام‌سازی سفارش‌های قبلی"
+
+#: admin/adminpannel.php
+msgid "Documentation & User Guide"
+msgstr "داکیومنت و راهنمای استفاده"

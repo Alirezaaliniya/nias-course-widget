@@ -209,6 +209,9 @@ body *:not(#wpadminbar *,i){
 .nias-brand-logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #3858e9, #6b82f5); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(56,88,233,.35); flex-shrink: 0; }
 .nias-brand-title { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
 .nias-brand-sub { font-size: 12px; color: #8a90a6; font-weight: 500; }
+.nias-set-bar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nias-docs-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #3858e9; background: #fff; border: 1px solid #d5ddf8; padding: 6px 14px; border-radius: 999px; text-decoration: none; transition: background .15s, color .15s, border-color .15s, box-shadow .15s; }
+.nias-docs-btn:hover, .nias-docs-btn:focus { background: #3858e9; color: #fff; border-color: #3858e9; box-shadow: 0 6px 16px -6px rgba(56, 88, 233, .55); }
 .nias-ver { font-size: 12px; font-weight: 600; color: #3858e9; background: #eef1fe; padding: 6px 12px; border-radius: 999px; }
 .nias-set-tabs-wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 /* Many sections: keep each tab on one line and scroll sideways if needed. */

@@ -321,7 +321,13 @@ function nias_settings_topbar($active)
                     <div class="nias-brand-sub"><?php echo esc_html__('Plugin settings panel', 'nias-course-widget'); ?></div>
                 </div>
             </div>
-            <div><span class="nias-ver"><?php echo esc_html__('Version', 'nias-course-widget') . ' ' . esc_html(nias_fa_digits(NIAS_COURSE_VERSION)); ?></span></div>
+            <div class="nias-set-bar-actions">
+                <a href="https://nias.ir/docs/course-builder/" target="_blank" rel="noopener noreferrer" class="nias-docs-btn">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 19.5Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <?php echo esc_html__('Documentation & User Guide', 'nias-course-widget'); ?>
+                </a>
+                <span class="nias-ver"><?php echo esc_html__('Version', 'nias-course-widget') . ' ' . esc_html(nias_fa_digits(NIAS_COURSE_VERSION)); ?></span>
+            </div>
         </div>
         <div class="nias-set-tabs-wrap">
             <div class="nias-set-tabs">

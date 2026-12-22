@@ -6967,3 +6967,7 @@ msgstr ""
 #: inc/revenue.php
 msgid "Sync past orders"
 msgstr ""
+
+#: admin/adminpannel.php
+msgid "Documentation & User Guide"
+msgstr ""
