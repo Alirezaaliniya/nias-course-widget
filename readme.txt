@@ -72,8 +72,12 @@ Everything is free, and every advanced feature is an optional module you switch 
 
 = Support =
 
-* [Documentation and support on Nias](https://nias.ir/)
-* [Telegram channel and group](https://t.me/niasir)
+* [Documentation and user guide](https://nias.ir/docs/course-builder/)
+* Email: [info@nias.ir](mailto:info@nias.ir)
+* Telegram: [@niasir](https://t.me/niasir)
+* Instagram: [@nias_ir](https://www.instagram.com/nias_ir)
+* LinkedIn: [alireza-aliniya](https://www.linkedin.com/in/alireza-aliniya)
+* YouTube: [@niasir](https://www.youtube.com/@niasir)
 
 == Installation ==
 
