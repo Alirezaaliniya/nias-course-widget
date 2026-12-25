@@ -41,19 +41,29 @@
     });
 })(jQuery);
 
-document.addEventListener("DOMContentLoaded", function() {
-  var headings = document.querySelectorAll(".nscourse-panel-heading");
-
-  headings.forEach(function(heading) {
-    heading.addEventListener("click", function() {
-      var content = this.nextElementSibling;
-      var innerContent = content.querySelector(".nspanel-content-inner");
-      var contentHeight = innerContent.offsetHeight;
-      content.style.maxHeight = content.classList.contains("active") ? "0" : contentHeight + "px";
-      content.classList.toggle("active");
-      heading.classList.toggle("active");
-    });
-  });
+// Delegation also covers widgets rendered after DOMContentLoaded.
+document.addEventListener('click', function (event) {
+    var heading = event.target.closest('.nscourse-panel-heading');
+    if (!heading || event.target.closest('a,button,.nsdownload-button')) { return; }
+    var content = heading.nextElementSibling;
+    if (!content || !content.classList.contains('nspanel-content')) { return; }
+    var open = content.classList.toggle('active');
+    heading.classList.toggle('active', open);
+    if (open) {
+        if (window.NiasAudio) { window.NiasAudio.scan(content); }
+        if (window.NiasPlayer) { window.NiasPlayer.scan(content); }
+        content.style.maxHeight = content.scrollHeight + 'px';
+    } else {
+        content.style.maxHeight = content.scrollHeight + 'px';
+        content.offsetHeight; // force reflow so transition from maxHeight:none animates smoothly
+        content.style.maxHeight = '0';
+    }
+});
+document.addEventListener('transitionend', function (event) {
+    var panel = event.target;
+    if (event.propertyName === 'max-height' && panel.matches('.nselementory-section .nspanel-content.active')) {
+        panel.style.maxHeight = 'none';
+    }
 });
 jQuery(document).ready(function($) {
     // باز و بسته کردن فصل‌ها

@@ -649,7 +649,7 @@
             v.playbackRate = rate;
             v.defaultPlaybackRate = rate;
             self.paintRate();
-            if (eng.kind !== 'native') { self.r.classList.remove('is-waiting'); }
+            if (eng.kind !== 'native' || !c.autoplay) { self.r.classList.remove('is-waiting'); }
             if (c.autoplay) { self.play(true); }
         }, function (err) {
             self.fail(err && err.code ? err.code : 'network');
@@ -712,7 +712,18 @@
         var self = this, v = this.v, r = this.r, ui = this.ui, c = this.cfg;
         var L = function (t, e, f, o) { self.listen(t, e, f, o); };
 
-        L(v, 'loadedmetadata', function () { self.onMeta(); });
+        var retries = 0, recovery = null;
+        L(v, 'loadedmetadata', function () {
+            self.onMeta();
+            if (recovery) {
+                var saved = recovery;
+                recovery = null;
+                if (saved.src === v.src) {
+                    v.playbackRate = saved.rate;
+                    if (saved.time) { self.seek(saved.time, true); }
+                }
+            }
+        });
         L(v, 'durationchange', function () { if (!self.tracker) { self.onMeta(); } });
         L(v, 'timeupdate', function () { self.onTime(); });
         L(v, 'progress', function () { self.paintBuffer(); });
@@ -737,6 +748,17 @@
         L(v, 'ended', function () { self.onTime(); self.flush(); self.paintPlay(); self.showEnd(); if (self.o.onEnded) { self.o.onEnded(self.info()); } });
         L(v, 'error', function () {
             var code = v.error ? v.error.code : 0;
+            // Only retry interrupted file playback. Adaptive engines manage their own retries.
+            if (code === 2 && !v.paused && retries < 2 && self.engine &&
+                (self.engine.kind === 'native' || self.engine.kind === 'sources') &&
+                !(c.pauseHidden && document.hidden)) {
+                retries++;
+                recovery = recovery || { src: v.src, time: v.currentTime, rate: v.playbackRate };
+                r.classList.add('is-waiting');
+                v.load();
+                self.play();
+                return;
+            }
             if (code === 3) { self.fail('decode'); return; } // MEDIA_ERR_DECODE
             if (code !== 4) { self.fail('network'); return; }
             // MEDIA_ERR_SRC_NOT_SUPPORTED is also what a 404 looks like: ask the server.
@@ -1234,6 +1256,7 @@
         /** Upgrade every .nias-vp-wrap[data-src] / [data-nias-player] placeholder inside root. */
         scan: function (root) {
             (root || document).querySelectorAll('.nias-vp-wrap[data-src]:not([data-npl]),[data-nias-player]:not([data-npl])').forEach(function (n) {
+                if (n.closest('.nselementory-section .nspanel-content:not(.active)')) { return; }
                 n.setAttribute('data-npl', '1');
                 var box = el('div');
                 n.appendChild(box);

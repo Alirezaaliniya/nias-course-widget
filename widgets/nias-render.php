@@ -21,7 +21,8 @@ trait Nias_course_render {
             }
         }
 
-        global $product;
+        // Fetch customer permissions once per widget, never once per lesson.
+        $downloads = null;
 
         if ('yes' == $settings['ns_show_spot']) {
             $current_user_id = get_current_user_id();
@@ -133,59 +134,29 @@ trait Nias_course_render {
   
 		  <?php
 
-if (is_product()) {
-global $product;
-$current_product_id = $product->get_id();
-
-// Get downloadable products for the user
-$woo_downloads = WC()->customer->get_downloadable_products();
-
-// Flag to track if any downloadable files were found
-$has_downloads = false;
-
-$selectedfile = $lesson_single['downloads_list'];
-
-$product = wc_get_product(); // Get the current product
-$current_product_id = $product->get_id(); // Get the current product ID
-$files = $product->get_downloads(); // Get the downloadable files
-
-// Loop through downloadable products
-foreach ($woo_downloads as $download) {
-    if ($download['product_id'] == $current_product_id) {
-        $has_downloads = true;
-
-        // Escape and sanitize download URL and file name
-        $download_url = esc_url($download['download_url']);
-       // $file_name = esc_html($download['file']['name']);
-
-        // Render the download link within the loop for each downloadable file
-        foreach ($files as $file_key => $file) {
-			if ($file_key === $selectedfile){
-            // Only render the anchor tag for the file that matches the download
-            if ($download['file']['name'] == $file['name']) {
-                ?>
-                <a href="<?php echo $download_url; ?>" class="nsdownload-button" data-key="<?php echo esc_attr($file_key); ?>">
-				<i class="nsdownload-icon">
-			<?php 
-//nias download icon
-				  \Elementor\Icons_Manager::render_icon( $settings['nsdownloadicon'], [ 'aria-hidden' => 'true' ] ); 
-			?>
-			</i>
-                </a>
-                <?php
-                break; // Stop the loop once the matching file is found
+$selected = (string) ($lesson_single['downloads_list'] ?? '');
+if ($selected !== '' && is_user_logged_in() && is_product() && !empty($product_id)
+    && ($bought_course || ($lesson_single['private_lesson'] ?? '') === 'no')
+    && WC()->customer && (int) WC()->customer->get_id() === (int) $current_user->ID) {
+    if ($downloads === null) {
+        $downloads = array();
+        foreach (WC()->customer->get_downloadable_products() as $download) {
+            $id = (int) $download['product_id'];
+            if ($id !== (int) $product_id && (int) wp_get_post_parent_id($id) !== (int) $product_id) {
+                continue;
+            }
+            if (!empty($download['download_id']) && !empty($download['download_url'])) {
+                $downloads[$download['download_id']] = $download['download_url'];
             }
         }
-	}
     }
+    if (isset($downloads[$selected])) { ?>
+        <a href="<?php echo esc_url($downloads[$selected]); ?>" class="nsdownload-button" data-key="<?php echo esc_attr($selected); ?>">
+            <i class="nsdownload-icon"><?php \Elementor\Icons_Manager::render_icon($settings['nsdownloadicon'], ['aria-hidden' => 'true']); ?></i>
+        </a>
+    <?php }
 }
-}
-
-
-
-
-		  
-				$download_lesson = $lesson_single['download_lesson']['url'];
+$download_lesson = $lesson_single['download_lesson']['url'];
 				$download_lesson = apply_filters('nias_course_download_lesson', $download_lesson);
 				  if(!empty($download_lesson)):
 		  ?>

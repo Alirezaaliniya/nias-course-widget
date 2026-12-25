@@ -96,7 +96,7 @@ function nias_audio_player_assets()
         }
 
         function build(box) {
-            if (!box || box.getAttribute('data-nias-ap-ready') === '1') { return; }
+            if (!box || box.closest('.nselementory-section .nspanel-content:not(.active)') || box.getAttribute('data-nias-ap-ready') === '1') { return; }
             var src = box.getAttribute('data-src');
             if (!src) { return; }
             box.setAttribute('data-nias-ap-ready', '1');
@@ -181,7 +181,26 @@ function nias_audio_player_assets()
                 if (curEl) { curEl.textContent = fmt(a.currentTime); }
             }
 
-            btn.addEventListener('click', function () { if (a.paused) { a.play(); } else { a.pause(); } });
+            var retries = 0, resumeTime = 0, retryRate = 0;
+            function playAudio() {
+                var p = a.play();
+                if (p && p.catch) { p.catch(function () { if (a.paused) { btn.innerHTML = PLAY; } }); }
+            }
+            btn.addEventListener('click', function () {
+                if (!a.paused) { a.pause(); return; }
+                if (a.error) { retries = 0; a.load(); }
+                playAudio();
+            });
+            a.addEventListener('error', function () {
+                btn.innerHTML = PLAY;
+                if (!a.error || a.error.code !== 2 || !box.isConnected) { return; }
+                resumeTime = a.currentTime || resumeTime;
+                retryRate = a.playbackRate;
+                if (a.paused || retries >= 2 || (cfg.pauseHidden && document.hidden)) { return; }
+                retries++;
+                a.load();
+                playAudio();
+            });
             if (backBtn) { backBtn.addEventListener('click', function () { seekTo(a.currentTime - cfg.skipSeconds); }); }
             if (fwdBtn) { fwdBtn.addEventListener('click', function () { seekTo(a.currentTime + cfg.skipSeconds); }); }
             if (rateBtn) {
@@ -212,7 +231,9 @@ function nias_audio_player_assets()
             a.addEventListener('pause', function () { btn.innerHTML = PLAY; });
             a.addEventListener('loadedmetadata', function () {
                 if (durEl) { durEl.textContent = fmt(a.duration); }
-                a.playbackRate = initSpeed;
+                a.playbackRate = retryRate || initSpeed;
+                retryRate = 0;
+                if (resumeTime) { seekTo(resumeTime); resumeTime = 0; }
                 paint();
             });
             a.addEventListener('timeupdate', paint);

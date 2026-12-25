@@ -52,6 +52,11 @@ class Nias_course_widget extends \Elementor\Widget_Base {
 		return 'niaslessons';
 	 }
   
+	 protected function is_dynamic_content(): bool
+	 {
+		 return true;
+	 }
+
 	 public function get_title() {
 		return esc_html__( 'Nias Course Builder', 'nias-course-widget' );
 	 }

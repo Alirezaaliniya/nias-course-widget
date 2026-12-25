@@ -325,13 +325,17 @@ function nias_secure_media_stream($file, $kind)
     $mime = $type['type'] ? $type['type'] : 'application/octet-stream';
     $name = basename($file);
 
+    @ini_set('zlib.output_compression', '0');
     while (ob_get_level() > 0) {
-        ob_end_clean();
+        if (!@ob_end_clean()) {
+            break;
+        }
     }
+    header('X-Accel-Buffering: no');
     header_remove('Expires');
     header_remove('Pragma');
     header('Content-Type: ' . $mime);
-    header('Cache-Control: private, max-age=3600');
+    header('Cache-Control: private, max-age=3600, no-transform');
     header('X-Content-Type-Options: nosniff');
     header('X-Robots-Tag: noindex');
     header('Accept-Ranges: bytes');
@@ -381,10 +385,16 @@ function nias_secure_media_stream($file, $kind)
     if (!$fh) {
         exit;
     }
-    fseek($fh, $start);
+    if ($start && fseek($fh, $start) !== 0) {
+        fclose($fh);
+        header_remove('Content-Range');
+        header('Content-Length: 0');
+        status_header(500);
+        exit;
+    }
     $left = $end - $start + 1;
     while ($left > 0 && !feof($fh) && !connection_aborted()) {
-        $chunk = fread($fh, (int) min(1048576, $left));
+        $chunk = fread($fh, (int) min(131072, $left));
         if ($chunk === false || $chunk === '') {
             break;
         }

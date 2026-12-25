@@ -39,6 +39,11 @@ class Nias_course_woocommerce extends \Elementor\Widget_Base
         return 'niaslessonswoo';
     }
 
+    protected function is_dynamic_content(): bool
+    {
+        return true;
+    }
+
     // Widget title
     public function get_title()
     {
@@ -1234,7 +1239,8 @@ class Nias_course_woocommerce extends \Elementor\Widget_Base
                                                                     $download_url = $download['file_upload'];
                                                                 } elseif ($download['file_type'] === 'url' && !empty($download['file_url'])) {
                                                                     $download_url = $download['file_url'];
-                                                                }
+                                                                }
+
                                                                 if ($download_url && function_exists('nias_secure_media_url') && !empty($product_id)) {
                                                                     $download_url = nias_secure_media_url($download_url, $product_id, 'file');
                                                                 }
